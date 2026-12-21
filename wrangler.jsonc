@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "signet-first-party",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  // Served only on your own route, never on a workers.dev address.
+  "workers_dev": false,
+  "preview_urls": false
+}

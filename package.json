@@ -1,0 +1,20 @@
+{
+  "name": "signet-first-party",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SIGNET_PROXY_SECRET": {
+        "description": "Your proxy secret (starts with `sps_`), from the Signet dashboard under First-party mode. It is shown once."
+      }
+    }
+  }
+}
