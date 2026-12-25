@@ -30,8 +30,9 @@ A Cloudflare Worker that serves [Signet](https://signetsentry.com) from your own
 
 Requests to the paths listed at the top of `worker.js`, with a short list of browser headers, the two Signet cookies (`sg_fp`,
 `sg_fc`), your proxy secret, the visitor's address and your host name. The headers include the three that name AI agents that sign their requests
-(`Signature`, `Signature-Input`, `Signature-Agent`). Every other path under `/signet/` is answered 404. Your site's
-other cookies and headers are not sent.
+(`Signature`, `Signature-Input`, `Signature-Agent`). With `/v1/collect` it also sends what Cloudflare reports about the visitor's
+connection, without the place it names, signed with your secret (`X-Signet-Client-Connection`). Every other path under `/signet/` is
+answered 404. Your site's other cookies and headers are not sent.
 
 The answer comes back as Signet gave it, without `Strict-Transport-Security`: that header is about Signet's own host, not yours.
 

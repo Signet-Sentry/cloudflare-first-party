@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import worker from "./worker.js";
 
 test("forwards the listed paths with the two Signet cookies, the secret and the visitor's address, and nothing else", async () => {
@@ -38,6 +39,22 @@ test("forwards the listed paths with the two Signet cookies, the secret and the 
     assert.ok(res.status >= 400);
     assert.doesNotMatch(await res.text() + JSON.stringify([...res.headers]), /sps_/);
   }
+});
+
+test("sends Cloudflare's report on the connection with a collect, without the place and signed with the secret, and never a visitor's own", async () => {
+  const sent = [];
+  globalThis.fetch = async (url, init) => { sent.push(init.headers.get("x-signet-client-connection")); return new Response("{}"); };
+  const cf = { httpProtocol: "HTTP/3", tlsVersion: "TLSv1.3", colo: "CDG", asn: 64500, asOrganization: "Caf\u00e9 \u7f51", city: "Paris", latitude: "48.85", postalCode: "75001", tlsClientAuth: { certSubjectDN: "CN=private" } };
+  const report = async (path, cf) => {
+    const request = new Request("https://shop.example/signet" + path, { method: "POST", headers: { "x-signet-client-connection": "forged" } });
+    await worker.fetch(Object.assign(request, { cf }), { SIGNET_PROXY_SECRET: "sps_test" });
+    return sent.at(-1);
+  };
+  const [, said, signature] = (await report("/v1/collect", cf)).match(/^(.+)\.([^.]+)$/);
+  assert.deepEqual(JSON.parse(decodeURIComponent(said)), { httpProtocol: "HTTP/3", tlsVersion: "TLSv1.3", colo: "CDG", asn: 64500, asOrganization: "Caf\u00e9 \u7f51" });
+  assert.equal(signature, createHmac("sha256", "sps_test").update(said).digest("base64"));
+  assert.equal(await report("/v1/collect", undefined), null);
+  assert.equal(await report("/v1/receipts", cf), null);
 });
 
 test("passes a post, an agent's signature and Set-Cookie through, drops Signet's HSTS, and matches paths as they are written", async () => {

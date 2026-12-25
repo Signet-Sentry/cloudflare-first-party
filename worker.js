@@ -22,8 +22,20 @@ const PATHS = new Set([
 // The only request headers passed on. Your site's other headers and cookies stay with you.
 const HEADERS = ["user-agent", "accept", "accept-language", "accept-encoding", "origin", "referer", "content-type", "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "signature", "signature-input", "signature-agent"];
 
+// Cloudflare's report on the visitor's connection (request.cf) goes with a visit, without the place it names.
+const PLACE = new Set(["continent", "isEUCountry", "country", "region", "regionCode", "city", "postalCode", "metroCode", "latitude", "longitude", "timezone"]);
+
 // The two Signet cookies.
 const COOKIES = /(?<=^|;\s*)sg_f[pc]=[0-9a-f]+(?=;|$)/g;
+
+// The report, signed with your secret: a visitor cannot send one of their own.
+async function connection(cf, secret) {
+  const facts = Object.entries(cf).filter(([name, value]) => !PLACE.has(name) && typeof value !== "object");
+  const report = encodeURIComponent(JSON.stringify(Object.fromEntries(facts)));
+  const bytes = (text) => new TextEncoder().encode(text);
+  const key = await crypto.subtle.importKey("raw", bytes(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return report + "." + btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes(report)))));
+}
 
 const plain = (status, text) => new Response(text, { status, headers: { "content-type": "text/plain", "cache-control": "no-store" } });
 
@@ -44,6 +56,7 @@ export default {
     headers.set("x-signet-proxy-secret", env.SIGNET_PROXY_SECRET);
     headers.set("x-signet-client-ip", request.headers.get("cf-connecting-ip") || "");
     headers.set("x-forwarded-host", url.host);
+    if (path.endsWith("/collect") && request.cf) headers.set("x-signet-client-connection", await connection(request.cf, env.SIGNET_PROXY_SECRET));
 
     try {
       const answer = await fetch(UPSTREAM + path + url.search, { method: request.method, headers, body: request.body, redirect: "manual" });
