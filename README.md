@@ -26,7 +26,24 @@ A Cloudflare Worker that serves [Signet](https://signetsentry.com) from your own
 
 5. Open a page of your site, then press **Check** on the First-party mode screen.
 
+## Block before the page loads
+
+Optional. The Worker can also stand in front of pages of your own, such as sign-up and login, and turn away connections Signet refuses
+before your site answers.
+
+1. Give the Worker your public site key: under `vars` in `wrangler.jsonc`, or in Settings, Variables, `SIGNET_SITE_KEY` = `pk_live_...`.
+2. Add a route for each page to guard, such as `yourdomain.com/signup*` and `yourdomain.com/login*`. Every request on such a route is checked.
+   Leave out images, scripts and pages nobody abuses: each check adds a trip to Signet.
+
+It refuses, with a plain `403`, an address on your deny list, one your site key's filters block, and a connection your rules deny by itself. An address
+on your allow list always passes. It judges the connection only, so most fraud still needs the tag and your server's check behind it. When
+Signet does not answer in half a second the request goes on to your site.
+
 ## What it sends
+
+For a guarded page: the same short list of headers without `Referer`, your proxy secret, your site key, the visitor's address and your host name. Not the page's
+path, its cookies or its form.
+
 
 Requests to the paths listed at the top of `worker.js`, with a short list of browser headers, the two Signet cookies (`sg_fp`,
 `sg_fc`), your proxy secret, the visitor's address and your host name. The headers include the three that name AI agents that sign their requests

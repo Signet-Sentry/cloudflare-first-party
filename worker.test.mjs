@@ -41,6 +41,27 @@ test("forwards the listed paths with the two Signet cookies, the secret and the 
   }
 });
 
+test("guards the other routes once it has a site key: a clear refusal stops there, anything else reaches the site untouched", async () => {
+  let said = { next_step: "collect" };
+  const sent = [];
+  globalThis.fetch = async (to, init) => {
+    sent.push({ to, init });
+    if (to instanceof Request) return new Response("the shop's page");
+    if (said instanceof Error) throw said;
+    return Response.json(said);
+  };
+  const env = { SIGNET_PROXY_SECRET: "sps_test", SIGNET_SITE_KEY: "pk_test" };
+  const ask = (env) => worker.fetch(new Request("https://shop.example/signup?email=a@b.example", { method: "POST", body: "x", headers: { cookie: "session=private; sg_fp=0a", "cf-connecting-ip": "198.51.100.7" } }), env);
+  assert.equal(await (await ask(env)).text(), "the shop's page");
+  assert.equal(sent[0].to, "https://signetsentry.com/v1/precheck");
+  assert.deepEqual(Object.fromEntries(sent[0].init.headers), { "content-type": "text/plain;charset=UTF-8", "x-forwarded-host": "shop.example", "x-signet-client-ip": "198.51.100.7", "x-signet-proxy-secret": "sps_test", "x-signet-site-key": "pk_test" });
+  assert.equal(sent[1].to.headers.get("cookie"), "session=private; sg_fp=0a");
+  for (const no of [{ next_step: "deny_early" }, { error: "request_not_allowed" }]) { said = no; assert.equal((await ask(env)).status, 403); }
+  assert.equal(sent.length, 4);
+  for (const unsure of [{ error: "origin_not_allowed" }, { error: "rate_limited" }, new Error("down")]) { said = unsure; assert.equal((await ask(env)).status, 200); }
+  assert.equal((await ask({ SIGNET_PROXY_SECRET: "sps_test" })).status, 404);
+});
+
 test("sends Cloudflare's report on the connection with a collect, without the place and signed with the secret, and never a visitor's own", async () => {
   const sent = [];
   globalThis.fetch = async (url, init) => { sent.push(init.headers.get("x-signet-client-connection")); return new Response("{}"); };

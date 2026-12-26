@@ -1,8 +1,10 @@
 // Serves Signet from your own domain: your.domain/signet/* to signetsentry.com/*.
 // The route is your.domain/signet/*, added to this Worker after it is deployed (README).
+// With SIGNET_SITE_KEY set, any other route you add, such as your.domain/signup*, is guarded: who Signet refuses never reaches your site.
 
 const UPSTREAM = "https://signetsentry.com";
 const PREFIX = "/signet";
+const CHECK = "https://signetsentry.com/v1/precheck";
 
 // The paths the Signet tag uses. Anything else under /signet/ is answered 404 and never forwarded.
 const PATHS = new Set([
@@ -39,23 +41,43 @@ async function connection(cf, secret) {
 
 const plain = (status, text) => new Response(text, { status, headers: { "content-type": "text/plain", "cache-control": "no-store" } });
 
+// What Signet is told of a request: the listed headers, your secret, the visitor's address and your host.
+function told(request, url, env) {
+  const headers = new Headers();
+  for (const name of HEADERS) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  headers.set("x-signet-proxy-secret", env.SIGNET_PROXY_SECRET);
+  headers.set("x-signet-client-ip", request.headers.get("cf-connecting-ip") || "");
+  headers.set("x-forwarded-host", url.host);
+  return headers;
+}
+
+// Asks Signet about the connection before the page loads. Only a clear refusal stops a request: with no answer in half a second, it goes on.
+async function guard(request, url, env) {
+  try {
+    const headers = told(request, url, env);
+    headers.set("x-signet-site-key", env.SIGNET_SITE_KEY);
+    headers.delete("referer");   // the page before is no business of this check
+    const answer = await fetch(CHECK, { headers, signal: AbortSignal.timeout(500) });
+    const said = await answer.json();
+    if (said.next_step === "deny_early" || said.error === "request_not_allowed") return plain(403, "Access denied");
+  } catch { /* your site stays up when Signet does not answer */ }
+  return fetch(request);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const path = url.pathname.startsWith(PREFIX + "/") ? url.pathname.slice(PREFIX.length) : "";
+    const own = url.pathname.startsWith(PREFIX + "/"), path = own ? url.pathname.slice(PREFIX.length) : "";
+    if (!own && env.SIGNET_SITE_KEY && env.SIGNET_PROXY_SECRET) return guard(request, url, env);
     if (!PATHS.has(path)) return plain(404, "Not found");
     if (!env.SIGNET_PROXY_SECRET) return plain(503, "Not configured");
 
-    const headers = new Headers();
-    for (const name of HEADERS) {
-      const value = request.headers.get(name);
-      if (value) headers.set(name, value);
-    }
+    const headers = told(request, url, env);
     const cookies = (request.headers.get("cookie") || "").match(COOKIES);
     if (cookies) headers.set("cookie", cookies.join("; "));
-    headers.set("x-signet-proxy-secret", env.SIGNET_PROXY_SECRET);
-    headers.set("x-signet-client-ip", request.headers.get("cf-connecting-ip") || "");
-    headers.set("x-forwarded-host", url.host);
     if (path.endsWith("/collect") && request.cf) headers.set("x-signet-client-connection", await connection(request.cf, env.SIGNET_PROXY_SECRET));
 
     try {
